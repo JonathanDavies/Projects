@@ -1,0 +1,1366 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Word Search Solver</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    /* .board and .empty-board set display, which would otherwise win over the
+       hidden attribute. */
+    [hidden] { display: none !important; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      background: #f0f4f8;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      color: #1e293b;
+      padding: 2rem 1rem;
+    }
+
+    h1 {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.25rem;
+      color: #1e293b;
+    }
+
+    .subtitle {
+      font-size: 0.875rem;
+      color: #64748b;
+      margin-bottom: 2rem;
+    }
+
+    /* ── Layout ── */
+    .layout {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 2rem;
+    }
+
+    .panel {
+      width: 300px;
+      display: flex;
+      flex-direction: column;
+      gap: 0.4rem;
+    }
+
+    .field-label {
+      font-size: 0.75rem;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    textarea {
+      width: 100%;
+      padding: 0.65rem 0.75rem;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      background: #ffffff;
+      color: #1e293b;
+      font-size: 0.9rem;
+      resize: vertical;
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    textarea:focus {
+      border-color: #4f46e5;
+      box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+    }
+
+    #gridInput {
+      font-family: 'SFMono-Regular', Consolas, 'Courier New', monospace;
+      letter-spacing: 0.18em;
+      line-height: 1.5;
+    }
+
+    /* ── Board ── */
+    .board-wrap {
+      background: #ffffff;
+      border: 3px solid #4f46e5;
+      border-radius: 8px;
+      box-shadow: 0 4px 24px rgba(79, 70, 229, 0.15);
+      padding: 0.75rem;
+    }
+
+    .board {
+      position: relative;
+      display: grid;
+      line-height: 1;
+    }
+
+    .board svg {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+
+    .cell {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'SFMono-Regular', Consolas, 'Courier New', monospace;
+      font-weight: 500;
+      color: #64748b;
+      user-select: none;
+      transition: color 0.15s, font-weight 0.15s, opacity 0.15s;
+    }
+
+    .cell.hit {
+      color: #1e293b;
+      font-weight: 700;
+    }
+
+    .cell.unsure {
+      color: #b45309;
+      background: #fffbeb;
+      border-radius: 4px;
+    }
+
+    .cell.dimmed { opacity: 0.25; }
+
+    .empty-board {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 380px;
+      height: 260px;
+      font-size: 0.875rem;
+      color: #94a3b8;
+      text-align: center;
+      padding: 1rem;
+    }
+
+    /* ── Buttons ── */
+    .controls {
+      display: flex;
+      gap: 0.75rem;
+      margin-top: 0.75rem;
+    }
+
+    button {
+      padding: 0.65rem 1.5rem;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s, box-shadow 0.1s;
+    }
+
+    button:active { transform: scale(0.96); }
+
+    #solveBtn {
+      background: #4f46e5;
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(79, 70, 229, 0.35);
+      flex: 1;
+    }
+
+    #solveBtn:hover { background: #4338ca; box-shadow: 0 4px 18px rgba(79,70,229,0.45); }
+
+    #clearBtn {
+      background: #ffffff;
+      color: #64748b;
+      border: 1px solid #cbd5e1;
+    }
+
+    #clearBtn:hover { background: #f1f5f9; color: #1e293b; }
+
+    /* ── Photo scanning ── */
+    #scanBtn {
+      width: 100%;
+      padding: 0.5rem 1rem;
+      font-size: 0.85rem;
+      background: #ffffff;
+      color: #4f46e5;
+      border: 1px dashed #a5b4fc;
+    }
+
+    #scanBtn:hover { background: #eef2ff; border-color: #4f46e5; }
+    #scanBtn:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .scan-hint {
+      font-size: 0.7rem;
+      color: #94a3b8;
+      text-align: center;
+      margin-bottom: 0.5rem;
+    }
+
+    body.dragging { background: #eef2ff; }
+
+    .preview {
+      margin-top: 1.5rem;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .preview.show { display: flex; }
+
+    .preview canvas {
+      max-width: 320px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+    }
+
+    .preview-label {
+      font-size: 0.75rem;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    /* ── Word chips ── */
+    .words {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      margin-top: 1rem;
+    }
+
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.3rem 0.7rem;
+      border-radius: 999px;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: #64748b;
+      cursor: default;
+      transition: transform 0.1s, box-shadow 0.1s;
+    }
+
+    .chip.found { cursor: pointer; color: #1e293b; }
+    .chip.found:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(30, 41, 59, 0.12); }
+
+    .chip.missing {
+      color: #94a3b8;
+      border-style: dashed;
+      text-decoration: line-through;
+      text-decoration-color: #cbd5e1;
+    }
+
+    .chip .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #cbd5e1;
+      flex: none;
+    }
+
+    .chip .count {
+      font-size: 0.7rem;
+      font-weight: 700;
+      color: #94a3b8;
+    }
+
+    .chip .fuzzy {
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: #b45309;
+    }
+
+    /* ── Status ── */
+    #status {
+      margin-top: 1.5rem;
+      min-height: 1.4rem;
+      font-size: 0.9rem;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      text-align: center;
+    }
+
+    #status.ok  { color: #059669; }
+    #status.err { color: #dc2626; }
+    #status.info { color: #64748b; }
+
+    #leftover {
+      margin-top: 0.4rem;
+      font-size: 0.8rem;
+      color: #64748b;
+      text-align: center;
+      max-width: 640px;
+      word-break: break-all;
+      line-height: 1.6;
+    }
+
+    #leftover b {
+      font-family: 'SFMono-Regular', Consolas, 'Courier New', monospace;
+      letter-spacing: 0.12em;
+      color: #4f46e5;
+    }
+
+    /* ── Example puzzles ── */
+    .examples {
+      margin-top: 1.75rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .examples-label {
+      font-size: 0.75rem;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .example-btns {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .example-btns button {
+      padding: 0.35rem 0.9rem;
+      font-size: 0.8rem;
+      background: #ffffff;
+      color: #64748b;
+      border: 1px solid #cbd5e1;
+    }
+
+    .example-btns button:hover { color: #1e293b; background: #f1f5f9; }
+  </style>
+</head>
+<body>
+
+  <h1>Word Search Solver</h1>
+  <p class="subtitle">Scan a photo of the grid, or paste it in, then hit Solve</p>
+
+  <div class="layout">
+    <div class="panel">
+      <button id="scanBtn">Scan a photo of the grid</button>
+      <p class="scan-hint">…or drop an image anywhere, or paste with Ctrl/⌘-V</p>
+      <input type="file" id="fileInput" accept="image/*" hidden />
+
+      <label class="field-label" for="gridInput">Letter grid</label>
+      <textarea id="gridInput" rows="9" spellcheck="false"
+                placeholder="One row per line, e.g.&#10;RCATS&#10;OXDOG&#10;PIGBH"></textarea>
+
+      <label class="field-label" for="wordInput">Words to find</label>
+      <textarea id="wordInput" rows="5" spellcheck="false"
+                placeholder="One per line, or separated by commas"></textarea>
+
+      <div class="controls">
+        <button id="solveBtn">Solve</button>
+        <button id="clearBtn">Clear</button>
+      </div>
+
+      <div class="words" id="wordList"></div>
+    </div>
+
+    <div class="board-wrap" id="boardWrap">
+      <div class="empty-board" id="emptyBoard">Your grid will appear here</div>
+      <div class="board" id="board" hidden></div>
+    </div>
+  </div>
+
+  <div id="status" class="info"></div>
+  <div id="leftover"></div>
+
+  <div class="preview" id="preview">
+    <span class="preview-label">Scanned grid</span>
+    <canvas id="previewCanvas"></canvas>
+  </div>
+
+  <div class="examples">
+    <span class="examples-label">Load example</span>
+    <div class="example-btns">
+      <button onclick="loadExample('fruit')">Fruit</button>
+      <button onclick="loadExample('space')">Space</button>
+      <button onclick="loadExample('code')">Code</button>
+    </div>
+  </div>
+
+  <script>
+    // All eight reading directions, as [rowStep, colStep].
+    const DIRS = [
+      [ 0,  1], [ 0, -1], [ 1,  0], [-1,  0],
+      [ 1,  1], [ 1, -1], [-1,  1], [-1, -1],
+    ];
+
+    const gridInput = document.getElementById('gridInput');
+    const wordInput = document.getElementById('wordInput');
+    const boardEl   = document.getElementById('board');
+    const emptyEl   = document.getElementById('emptyBoard');
+    const wordListEl = document.getElementById('wordList');
+    const leftoverEl = document.getElementById('leftover');
+
+    let grid    = null;   // { cells, rows, cols, ragged }
+    let results = [];     // one entry per word, with its hits
+    let cellPx  = 32;
+    let solved  = false;  // once solved, edits re-solve as you type
+    let unsure  = new Set(); // "r,c" the scanner wasn't confident about
+
+    // ── Parsing ─────────────────────────────────────────────────────────────
+    // Letters only: spaces between letters, stray punctuation and numbering
+    // all get dropped, so pasting from most sources just works.
+    function parseGrid(text) {
+      const rows = text.split(/\r?\n/)
+        .map(line => line.replace(/[^A-Za-z]/g, '').toUpperCase())
+        .filter(line => line.length);
+
+      if (!rows.length) return null;
+
+      const cols = Math.max(...rows.map(r => r.length));
+      const ragged = rows.some(r => r.length !== cols);
+
+      return {
+        cells: rows.map(r => r.padEnd(cols, ' ').split('')),
+        rows: rows.length,
+        cols,
+        ragged,
+      };
+    }
+
+    function parseWords(text) {
+      const seen = new Set();
+      return text.split(/[\n,;]+/)
+        .map(w => w.trim())
+        .filter(Boolean)
+        .map(display => ({ display, letters: display.replace(/[^A-Za-z]/g, '').toUpperCase() }))
+        .filter(w => {
+          if (w.letters.length < 2 || seen.has(w.letters)) return false;
+          seen.add(w.letters);
+          return true;
+        });
+    }
+
+    // ── Search ──────────────────────────────────────────────────────────────
+    // Try every cell as a starting point, in every direction. Grids are tiny,
+    // so the straightforward scan is instant and easy to trust.
+    //
+    // `tolerant` allows a single mismatched letter, but only on a cell the
+    // photo scanner flagged as a guess. That turns the word list into a check
+    // on the scan: a word that is plainly there, bar one misread letter, still
+    // gets found — and says so.
+    function findWord(letters, tolerant = false) {
+      const hits = [];
+      const seen = new Set();
+      const last = letters.length - 1;
+
+      for (let r = 0; r < grid.rows; r++) {
+        for (let c = 0; c < grid.cols; c++) {
+          if (!tolerant && grid.cells[r][c] !== letters[0]) continue;
+
+          for (const [dr, dc] of DIRS) {
+            const er = r + dr * last, ec = c + dc * last;
+            if (er < 0 || er >= grid.rows || ec < 0 || ec >= grid.cols) continue;
+
+            let fixes = null;
+            let match = true;
+            for (let i = 0; i <= last; i++) {
+              const rr = r + dr * i, cc = c + dc * i;
+              if (grid.cells[rr][cc] === letters[i]) continue;
+              if (!tolerant || fixes || !unsure.has(`${rr},${cc}`)) { match = false; break; }
+              fixes = { r: rr, c: cc, saw: grid.cells[rr][cc], want: letters[i] };
+            }
+            if (!match) continue;
+
+            // A palindrome reads the same both ways — keep one hit per line.
+            const key = [Math.min(r, er), Math.min(c, ec), Math.max(r, er), Math.max(c, ec)].join(':');
+            if (seen.has(key)) continue;
+            seen.add(key);
+
+            hits.push({ r, c, dr, dc, er, ec, fix: fixes });
+          }
+        }
+      }
+      return hits;
+    }
+
+    // Golden-angle hues stay distinct however many words there are.
+    const hueFor = i => (i * 137.5) % 360;
+
+    // ── Rendering ───────────────────────────────────────────────────────────
+    function renderBoard() {
+      if (!grid) {
+        boardEl.hidden = true;
+        emptyEl.hidden = false;
+        return;
+      }
+
+      emptyEl.hidden = true;
+      boardEl.hidden = false;
+
+      cellPx = Math.max(16, Math.min(34, Math.floor(560 / grid.cols)));
+      boardEl.style.gridTemplateColumns = `repeat(${grid.cols}, ${cellPx}px)`;
+      boardEl.style.width  = `${grid.cols * cellPx}px`;
+      boardEl.style.height = `${grid.rows * cellPx}px`;
+
+      const letters = document.createDocumentFragment();
+      for (let r = 0; r < grid.rows; r++) {
+        for (let c = 0; c < grid.cols; c++) {
+          const cell = document.createElement('div');
+          cell.className = 'cell';
+          cell.style.height = `${cellPx}px`;
+          cell.style.fontSize = `${Math.max(10, Math.round(cellPx * 0.55))}px`;
+          cell.textContent = grid.cells[r][c].trim();
+          cell.dataset.pos = `${r},${c}`;
+          if (unsure.has(`${r},${c}`)) cell.classList.add('unsure');
+          letters.appendChild(cell);
+        }
+      }
+
+      boardEl.replaceChildren(letters);
+    }
+
+    // Translucent capsules sit under the letters, so overlapping words layer
+    // up instead of one painting over another.
+    function renderHighlights(focus = null) {
+      boardEl.querySelector('svg')?.remove();
+      boardEl.querySelectorAll('.cell').forEach(c => c.classList.remove('hit', 'dimmed'));
+      if (!results.length) return;
+
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', grid.cols * cellPx);
+      svg.setAttribute('height', grid.rows * cellPx);
+
+      const centre = i => (i + 0.5) * cellPx;
+
+      results.forEach((word, i) => {
+        const faded = focus !== null && focus !== i;
+
+        word.hits.forEach(hit => {
+          const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+          line.setAttribute('x1', centre(hit.c));
+          line.setAttribute('y1', centre(hit.r));
+          line.setAttribute('x2', centre(hit.ec));
+          line.setAttribute('y2', centre(hit.er));
+          line.setAttribute('stroke', `hsl(${hueFor(i)}, 75%, 55%)`);
+          line.setAttribute('stroke-width', cellPx * 0.78);
+          line.setAttribute('stroke-linecap', 'round');
+          line.setAttribute('opacity', faded ? 0.06 : 0.32);
+          // A hit that leant on a scanner guess gets a broken capsule.
+          if (hit.fix) line.setAttribute('stroke-dasharray', `${cellPx * 0.5} ${cellPx * 0.3}`);
+          svg.appendChild(line);
+
+          for (let s = 0; s < word.letters.length; s++) {
+            const cell = boardEl.querySelector(`[data-pos="${hit.r + hit.dr * s},${hit.c + hit.dc * s}"]`);
+            if (cell && !faded) cell.classList.add('hit');
+          }
+        });
+      });
+
+      if (focus !== null) {
+        const lit = new Set();
+        results[focus].hits.forEach(hit => {
+          for (let s = 0; s < results[focus].letters.length; s++) {
+            lit.add(`${hit.r + hit.dr * s},${hit.c + hit.dc * s}`);
+          }
+        });
+        boardEl.querySelectorAll('.cell').forEach(cell => {
+          if (!lit.has(cell.dataset.pos)) cell.classList.add('dimmed');
+        });
+      }
+
+      boardEl.appendChild(svg);
+    }
+
+    function renderWordList() {
+      const chips = document.createDocumentFragment();
+
+      results.forEach((word, i) => {
+        const found = word.hits.length > 0;
+        const chip = document.createElement('button');
+        chip.className = `chip ${found ? 'found' : 'missing'}`;
+        chip.type = 'button';
+
+        const dot = document.createElement('span');
+        dot.className = 'dot';
+        if (found) dot.style.background = `hsl(${hueFor(i)}, 75%, 55%)`;
+        chip.appendChild(dot);
+        chip.append(word.display);
+
+        if (word.hits.length > 1) {
+          const count = document.createElement('span');
+          count.className = 'count';
+          count.textContent = `×${word.hits.length}`;
+          chip.appendChild(count);
+        }
+
+        const fix = word.hits.find(h => h.fix)?.fix;
+        if (fix) {
+          const mark = document.createElement('span');
+          mark.className = 'fuzzy';
+          mark.textContent = '≈';
+          chip.appendChild(mark);
+          chip.title = `Matched by correcting one scanned letter: the grid reads ${fix.saw || '?'} at row ${fix.r + 1}, column ${fix.c + 1}, but ${fix.want} fits.`;
+        }
+
+        if (found) {
+          chip.addEventListener('mouseenter', () => renderHighlights(i));
+          chip.addEventListener('focus',      () => renderHighlights(i));
+          chip.addEventListener('mouseleave', () => renderHighlights());
+          chip.addEventListener('blur',       () => renderHighlights());
+        }
+
+        chips.appendChild(chip);
+      });
+
+      wordListEl.replaceChildren(chips);
+    }
+
+    // ── Solving ─────────────────────────────────────────────────────────────
+    function setStatus(msg, type) {
+      const el = document.getElementById('status');
+      el.textContent = msg;
+      el.className = type;
+    }
+
+    function solve() {
+      grid = parseGrid(gridInput.value);
+      const words = parseWords(wordInput.value);
+      renderBoard();
+
+      results = [];
+      leftoverEl.textContent = '';
+
+      if (!grid) {
+        renderWordList();
+        renderHighlights();
+        setStatus('Paste a letter grid to search.', 'err');
+        return;
+      }
+      if (!words.length) {
+        renderWordList();
+        renderHighlights();
+        setStatus('Add at least one word to look for.', 'err');
+        return;
+      }
+
+      solved = true;
+      results = words.map(w => ({ ...w, hits: findWord(w.letters) }));
+
+      // Anything still missing gets a second look, allowing one letter to be
+      // wrong where the scanner already told us it was guessing.
+      if (unsure.size) {
+        results.forEach(word => {
+          if (!word.hits.length) word.hits = findWord(word.letters, true);
+        });
+      }
+
+      renderWordList();
+      renderHighlights();
+
+      const found = results.filter(w => w.hits.length).length;
+      const corrected = results.filter(w => w.hits.some(h => h.fix)).length;
+      const notes = [];
+      if (grid.ragged) notes.push('rows are uneven — check the grid');
+      if (corrected) notes.push(`${corrected} matched past a misread letter, marked ≈`);
+
+      const suffix = notes.length ? ` (${notes.join('; ')})` : '';
+
+      if (found === results.length) {
+        setStatus(`Found all ${found} word${found === 1 ? '' : 's'}.${suffix}`, 'ok');
+        showLeftovers();
+      } else {
+        const missing = results.length - found;
+        setStatus(`Found ${found} of ${results.length} — ${missing} not in the grid.${suffix}`, found ? 'info' : 'err');
+      }
+    }
+
+    // Once every word is placed, the unused letters often spell out a hidden
+    // message — a staple of printed puzzles, so surface them. A properly
+    // packed puzzle leaves only a short tail; anything longer is just filler,
+    // so stay quiet rather than printing a screenful of noise.
+    function showLeftovers() {
+      const used = new Set();
+      results.forEach(word => {
+        word.hits.forEach(hit => {
+          for (let s = 0; s < word.letters.length; s++) used.add(`${hit.r + hit.dr * s},${hit.c + hit.dc * s}`);
+        });
+      });
+
+      let rest = '';
+      for (let r = 0; r < grid.rows; r++) {
+        for (let c = 0; c < grid.cols; c++) {
+          const ch = grid.cells[r][c];
+          if (ch !== ' ' && !used.has(`${r},${c}`)) rest += ch;
+        }
+      }
+
+      if (rest && rest.length <= 60) {
+        leftoverEl.innerHTML = `Leftover letters: <b>${rest}</b>`;
+      }
+    }
+
+    document.getElementById('solveBtn').addEventListener('click', solve);
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      gridInput.value = '';
+      wordInput.value = '';
+      grid = null;
+      results = [];
+      solved = false;
+      unsure = new Set();
+      hidePreview();
+      renderBoard();
+      renderWordList();
+      leftoverEl.textContent = '';
+      setStatus('', '');
+      gridInput.focus();
+    });
+
+    // Live feedback: the board tracks what you type, and once you've solved
+    // once, the highlights keep up with every edit.
+    let debounce;
+    [gridInput, wordInput].forEach(el => {
+      el.addEventListener('input', () => {
+        // Hand-edit the grid and the scanner's guesses no longer line up with
+        // it, so drop them rather than trusting stale coordinates.
+        if (el === gridInput && unsure.size) { unsure = new Set(); hidePreview(); }
+        clearTimeout(debounce);
+        debounce = setTimeout(() => {
+          if (solved) { solve(); return; }
+          grid = parseGrid(gridInput.value);
+          renderBoard();
+        }, 120);
+      });
+    });
+
+    // ── Example puzzles ─────────────────────────────────────────────────────
+    // Built at load time by planting the words and filling the gaps, so the
+    // examples stay short in source but look like the real thing.
+    const EXAMPLE_WORDS = {
+      fruit: ['APPLE', 'BANANA', 'CHERRY', 'MANGO', 'PEACH', 'PLUM', 'GRAPE', 'LEMON'],
+      space: ['COMET', 'ORBIT', 'NEBULA', 'PLANET', 'QUASAR', 'ROCKET', 'GALAXY', 'MOON'],
+      code:  ['ARRAY', 'BRANCH', 'COMMIT', 'DEBUG', 'KERNEL', 'PARSER', 'STACK', 'TOKEN'],
+    };
+
+    const SEEDS = { fruit: 20240517, space: 77712345, code: 31415926 };
+
+    function mulberry32(seed) {
+      return function () {
+        seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+        let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    function buildPuzzle(words, size, seed) {
+      const rnd = mulberry32(seed);
+      const cells = Array.from({ length: size }, () => Array(size).fill(''));
+
+      for (const word of words) {
+        for (let attempt = 0; attempt < 400; attempt++) {
+          const [dr, dc] = DIRS[(rnd() * DIRS.length) | 0];
+          const r = (rnd() * size) | 0, c = (rnd() * size) | 0;
+          const er = r + dr * (word.length - 1), ec = c + dc * (word.length - 1);
+          if (er < 0 || er >= size || ec < 0 || ec >= size) continue;
+
+          let fits = true;
+          for (let i = 0; i < word.length; i++) {
+            const at = cells[r + dr * i][c + dc * i];
+            if (at && at !== word[i]) { fits = false; break; }
+          }
+          if (!fits) continue;
+
+          for (let i = 0; i < word.length; i++) cells[r + dr * i][c + dc * i] = word[i];
+          break;
+        }
+      }
+
+      const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          if (!cells[r][c]) cells[r][c] = ALPHABET[(rnd() * 26) | 0];
+        }
+      }
+
+      return cells.map(row => row.join('')).join('\n');
+    }
+
+    function loadExample(name) {
+      const words = EXAMPLE_WORDS[name];
+      gridInput.value = buildPuzzle(words, 13, SEEDS[name]);
+      wordInput.value = words.join('\n');
+      unsure = new Set();
+      hidePreview();
+      solve();
+    }
+
+    // ── Photo scanning: image → letter grid ─────────────────────────────────
+    // A word search has no ruled lines to lock onto, so the grid has to be
+    // inferred from the letters themselves: threshold the photo, take every
+    // letter-sized blob of ink, work out the skew from how they line up, then
+    // cluster them into rows and columns. Each cell is then matched against
+    // A–Z rendered on a canvas at runtime. No libraries, works offline.
+
+    const SRC_MAX = 1100;  // longest edge the photo is scaled to
+    const NORM    = 28;    // letters are normalised into NORM × NORM
+    const FIT     = 20;    // ...scaled to fit FIT × FIT inside that box
+
+    // Tuned against rendered grids across fonts, sizes, rotations, blur and
+    // shading: every misread scored within 0.018 of its runner-up, while
+    // correct reads rarely fell below 0.02, so 0.03 flags the mistakes with a
+    // little headroom without painting the whole grid amber.
+    const MIN_SCORE  = 0.62;  // below this a letter is "uncertain"
+    const MIN_MARGIN = 0.03;  // ...as is a close call between two letters
+
+    const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+    const TEMPLATE_FONTS = [
+      '70px Arial', 'bold 70px Arial',
+      '70px Verdana', 'bold 70px Verdana',
+      '70px Tahoma', 'bold 70px Tahoma',
+      '70px "Trebuchet MS"',
+      '70px "Times New Roman"', 'bold 70px "Times New Roman"',
+      '70px Georgia', 'bold 70px Georgia',
+      '70px "Courier New"', 'bold 70px "Courier New"',
+    ];
+
+    const median = xs => {
+      if (!xs.length) return 0;
+      const s = [...xs].sort((a, b) => a - b);
+      return s[s.length >> 1];
+    };
+
+    // ── Image → grayscale pixels ────────────────────────────────────────────
+    async function loadImage(file) {
+      if (window.createImageBitmap) {
+        try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+        catch (e) { /* fall through to <img> */ }
+      }
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload  = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that image.')); };
+        img.src = url;
+      });
+    }
+
+    function toGrayscale(img) {
+      const scale = Math.min(1, SRC_MAX / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width  * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const px = ctx.getImageData(0, 0, w, h).data;
+      const gray = new Uint8ClampedArray(w * h);
+      for (let i = 0; i < gray.length; i++) {
+        gray[i] = (px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114) | 0;
+      }
+      return { gray, w, h };
+    }
+
+    // Mean-of-neighbourhood threshold via an integral image — copes with the
+    // uneven lighting and shadows you get in a phone photo.
+    function adaptiveThreshold(gray, w, h, win, c) {
+      const iw = w + 1;
+      const sum = new Float64Array(iw * (h + 1));
+      for (let y = 0; y < h; y++) {
+        let rowSum = 0;
+        for (let x = 0; x < w; x++) {
+          rowSum += gray[y * w + x];
+          sum[(y + 1) * iw + x + 1] = sum[y * iw + x + 1] + rowSum;
+        }
+      }
+
+      const r = Math.max(3, win >> 1);
+      const ink = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+        for (let x = 0; x < w; x++) {
+          const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+          const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+          const total = sum[(y1 + 1) * iw + x1 + 1] - sum[y0 * iw + x1 + 1]
+                      - sum[(y1 + 1) * iw + x0]     + sum[y0 * iw + x0];
+          ink[y * w + x] = gray[y * w + x] * area < total - c * area ? 1 : 0;
+        }
+      }
+      return ink;
+    }
+
+    // ── Connected components ────────────────────────────────────────────────
+    function floodFill(ink, w, h, start, seen, pixels) {
+      const stack = [start];
+      seen[start] = 1;
+      let size = 0;
+      let minX = w, minY = h, maxX = -1, maxY = -1;
+
+      while (stack.length) {
+        const p = stack.pop();
+        const x = p % w, y = (p / w) | 0;
+        size++;
+        if (pixels) pixels.push(p);
+
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= w || (dx === 0 && dy === 0)) continue;
+            const q = ny * w + nx;
+            if (ink[q] && !seen[q]) { seen[q] = 1; stack.push(q); }
+          }
+        }
+      }
+      return { size, minX, minY, maxX, maxY };
+    }
+
+    // Every blob that could plausibly be a letter. The height filter is the
+    // workhorse: in a word search the letters are all one size, so anything
+    // well off the median is speckle, a stray mark or two letters run together.
+    function letterBlobs(ink, w, h) {
+      const seen = new Uint8Array(w * h);
+      const found = [];
+
+      for (let i = 0; i < ink.length; i++) {
+        if (!ink[i] || seen[i]) continue;
+        const pixels = [];
+        const b = floodFill(ink, w, h, i, seen, pixels);
+        const bw = b.maxX - b.minX + 1;
+        const bh = b.maxY - b.minY + 1;
+
+        if (b.size < 6) continue;
+        if (bh < 5 || bh > h / 5) continue;
+        if (bw < 2 || bw > w / 5) continue;
+        if (bw > bh * 4) continue;                 // a rule or an underline
+
+        found.push({ bw, bh, pixels, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2 });
+      }
+
+      if (found.length < 9) return { blobs: [], letterH: 0 };
+
+      const letterH = median(found.map(b => b.bh));
+      return {
+        blobs: found.filter(b => b.bh >= letterH * 0.5 && b.bh <= letterH * 1.7
+                              && b.bw <= letterH * 2.2),
+        letterH,
+      };
+    }
+
+    // Skew from the letters themselves: each blob looks right for its nearest
+    // neighbour, and the median of those angles is how far the page is turned.
+    function estimateSkew(blobs, letterH) {
+      const angles = [];
+
+      for (const b of blobs) {
+        let bestD = Infinity, best = null;
+        for (const o of blobs) {
+          if (o === b) continue;
+          const dx = o.cx - b.cx, dy = o.cy - b.cy;
+          if (dx <= letterH * 0.4) continue;            // must be to the right
+          if (Math.abs(dy) > letterH * 0.6) continue;   // and roughly level
+          const d = Math.hypot(dx, dy);
+          if (d < bestD && d < letterH * 3) { bestD = d; best = [dx, dy]; }
+        }
+        if (best) angles.push(Math.atan2(best[1], best[0]));
+      }
+
+      return angles.length >= 5 ? median(angles) : 0;
+    }
+
+    function sampleBilinear(gray, w, h, x, y) {
+      const x0 = Math.floor(x), y0 = Math.floor(y);
+      if (x0 < 0 || y0 < 0 || x0 >= w || y0 >= h) return 255;
+      const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+      const fx = x - x0, fy = y - y0;
+      const top = gray[y0 * w + x0] * (1 - fx) + gray[y0 * w + x1] * fx;
+      const bot = gray[y1 * w + x0] * (1 - fx) + gray[y1 * w + x1] * fx;
+      return top * (1 - fy) + bot * fy;
+    }
+
+    // Straighten the whole photo once, smoothly, rather than turning each
+    // letter as it is read: one bilinear pass keeps the strokes intact, where
+    // 169 tiny nearest-neighbour rotations would fray every one of them.
+    function deskew(gray, w, h, theta) {
+      const cos = Math.cos(theta), sin = Math.sin(theta);
+      const cx = (w - 1) / 2, cy = (h - 1) / 2;
+
+      let ex = 0, ey = 0;
+      for (const [px, py] of [[0, 0], [w - 1, 0], [0, h - 1], [w - 1, h - 1]]) {
+        const dx = px - cx, dy = py - cy;
+        ex = Math.max(ex, Math.abs(dx * cos + dy * sin));
+        ey = Math.max(ey, Math.abs(-dx * sin + dy * cos));
+      }
+
+      const ow = Math.ceil(ex * 2) + 1, oh = Math.ceil(ey * 2) + 1;
+      const ocx = (ow - 1) / 2, ocy = (oh - 1) / 2;
+      const out = new Uint8ClampedArray(ow * oh);
+
+      for (let y = 0; y < oh; y++) {
+        for (let x = 0; x < ow; x++) {
+          const dx = x - ocx, dy = y - ocy;
+          out[y * ow + x] = sampleBilinear(gray, w, h,
+            dx * cos - dy * sin + cx, dx * sin + dy * cos + cy);
+        }
+      }
+
+      return { gray: out, w: ow, h: oh };
+    }
+
+    // Rows come from clustering the y positions; columns from the spacing
+    // within those rows, which is far steadier than clustering x across the
+    // whole page. The photo is already upright by this point.
+    function buildLattice(blobs, letterH) {
+      const pts = blobs.map(b => ({ blob: b, x: b.cx, y: b.cy }));
+
+      pts.sort((a, b) => a.y - b.y);
+      const rows = [];
+      let run = [pts[0]];
+      for (let i = 1; i < pts.length; i++) {
+        if (pts[i].y - pts[i - 1].y > letterH * 0.7) { rows.push(run); run = []; }
+        run.push(pts[i]);
+      }
+      rows.push(run);
+
+      const gaps = [];
+      for (const row of rows) {
+        row.sort((a, b) => a.x - b.x);
+        for (let i = 1; i < row.length; i++) {
+          const g = row[i].x - row[i - 1].x;
+          if (g > letterH * 0.3) gaps.push(g);
+        }
+      }
+
+      const pitch = median(gaps) || letterH * 1.3;
+      const originX = Math.min(...pts.map(p => p.x));
+
+      const cellsAt = new Map();   // "r,c" → blobs sharing that cell
+      let cols = 0;
+      rows.forEach((row, r) => {
+        for (const p of row) {
+          const c = Math.max(0, Math.round((p.x - originX) / pitch));
+          if (c > cols) cols = c;
+          const key = `${r},${c}`;
+          if (!cellsAt.has(key)) cellsAt.set(key, []);
+          cellsAt.get(key).push(p.blob);
+        }
+      });
+
+      return { cellsAt, rows: rows.length, cols: cols + 1 };
+    }
+
+    // ── Letter normalisation & templates ────────────────────────────────────
+    function normalise(mask, mw, box) {
+      const bw = box.maxX - box.minX + 1;
+      const bh = box.maxY - box.minY + 1;
+      const scale = FIT / Math.max(bw, bh);
+      const dw = Math.max(1, Math.round(bw * scale));
+      const dh = Math.max(1, Math.round(bh * scale));
+      const ox = (NORM - dw) >> 1;
+      const oy = (NORM - dh) >> 1;
+
+      const out = new Float32Array(NORM * NORM);
+      for (let y = 0; y < dh; y++) {
+        const sy0 = box.minY + Math.floor(y * bh / dh);
+        const sy1 = Math.max(sy0 + 1, box.minY + Math.floor((y + 1) * bh / dh));
+        for (let x = 0; x < dw; x++) {
+          const sx0 = box.minX + Math.floor(x * bw / dw);
+          const sx1 = Math.max(sx0 + 1, box.minX + Math.floor((x + 1) * bw / dw));
+          let on = 0, n = 0;
+          for (let sy = sy0; sy < sy1; sy++) {
+            for (let sx = sx0; sx < sx1; sx++) { on += mask[sy * mw + sx]; n++; }
+          }
+          out[(oy + y) * NORM + ox + x] = n ? on / n : 0;
+        }
+      }
+      return out;
+    }
+
+    // A 3×3 box blur, used to soften both sides of the comparison below.
+    function soften(v) {
+      const out = new Float32Array(NORM * NORM);
+      for (let y = 0; y < NORM; y++) {
+        for (let x = 0; x < NORM; x++) {
+          let sum = 0, n = 0;
+          for (let dy = -1; dy <= 1; dy++) {
+            const yy = y + dy;
+            if (yy < 0 || yy >= NORM) continue;
+            for (let dx = -1; dx <= 1; dx++) {
+              const xx = x + dx;
+              if (xx < 0 || xx >= NORM) continue;
+              sum += v[yy * NORM + xx]; n++;
+            }
+          }
+          out[y * NORM + x] = sum / n;
+        }
+      }
+      return out;
+    }
+
+    const totalInk = v => { let s = 0; for (let i = 0; i < v.length; i++) s += v[i]; return s; };
+
+    let TEMPLATES = null;
+
+    function templates() {
+      if (TEMPLATES) return TEMPLATES;
+      TEMPLATES = [];
+
+      const S = 100;
+      const canvas = document.createElement('canvas');
+      canvas.width = S; canvas.height = S;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+      for (const font of TEMPLATE_FONTS) {
+        for (const letter of ALPHABET) {
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, S, S);
+          ctx.fillStyle = '#000';
+          ctx.font = font;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(letter, S / 2, S / 2);
+
+          const px = ctx.getImageData(0, 0, S, S).data;
+          const mask = new Uint8Array(S * S);
+          let minX = S, minY = S, maxX = -1, maxY = -1;
+          for (let i = 0; i < mask.length; i++) {
+            if (px[i * 4] >= 128) continue;
+            mask[i] = 1;
+            const x = i % S, y = (i / S) | 0;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+          if (maxX < 0) continue;
+          const data = normalise(mask, S, { minX, minY, maxX, maxY });
+          TEMPLATES.push({ letter, data, blur: soften(data), ink: totalInk(data) });
+        }
+      }
+      return TEMPLATES;
+    }
+
+    // How well two letters cover each other, each measured against the other
+    // softened by a pixel. Straight intersection-over-union punishes the fat
+    // strokes you get off a low-resolution photo so hard that it drowns out
+    // the thing that actually tells letters apart — an E scored worse against
+    // an E than against an F. Comparing coverage both ways, with a pixel of
+    // slack, keeps the focus on shape rather than stroke weight.
+    function similarity(sample, sampleBlur, sampleInk, t) {
+      let covered = 0, reverse = 0;
+      for (let i = 0; i < sample.length; i++) {
+        covered += Math.min(sample[i], t.blur[i]);
+        reverse += Math.min(t.data[i], sampleBlur[i]);
+      }
+      return 0.5 * (covered / sampleInk + reverse / t.ink);
+    }
+
+    function classify(sample) {
+      const sampleBlur = soften(sample);
+      const sampleInk = totalInk(sample);
+      if (!sampleInk) return { letter: '?', score: 0, margin: 0 };
+
+      const best = new Map();
+      for (const t of templates()) {
+        const s = similarity(sample, sampleBlur, sampleInk, t);
+        if (s > (best.get(t.letter) ?? 0)) best.set(t.letter, s);
+      }
+
+      const ranked = [...best.entries()].sort((a, b) => b[1] - a[1]);
+      const [letter, score] = ranked[0];
+      return { letter, score, margin: score - (ranked[1]?.[1] ?? 0) };
+    }
+
+    // One cell's blobs — usually one, but a broken stroke splits a letter in
+    // two — merged into a single normalised sample.
+    function readCell(blobs, imgW) {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      for (const b of blobs) {
+        for (const p of b.pixels) {
+          const x = p % imgW, y = (p / imgW) | 0;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+
+      const mw = maxX - minX + 1, mh = maxY - minY + 1;
+      if (mw < 2 || mh < 4) return null;
+
+      const mask = new Uint8Array(mw * mh);
+      for (const b of blobs) {
+        for (const p of b.pixels) {
+          mask[((p / imgW | 0) - minY) * mw + (p % imgW - minX)] = 1;
+        }
+      }
+
+      return classify(normalise(mask, mw, { minX: 0, minY: 0, maxX: mw - 1, maxY: mh - 1 }));
+    }
+
+    // ── Orchestration ───────────────────────────────────────────────────────
+    async function scanPhoto(file) {
+      if (!file || !file.type.startsWith('image/')) {
+        setStatus('That file is not an image.', 'err');
+        return;
+      }
+
+      setStatus('Reading photo…', 'info');
+      scanBtn.disabled = true;
+      await new Promise(r => setTimeout(r, 0));          // let the status paint
+
+      try {
+        const img = await loadImage(file);
+        let { gray, w, h } = toGrayscale(img);
+
+        const threshold = () => adaptiveThreshold(gray, w, h, Math.max(15, Math.round(w / 20)), 10);
+        let { blobs, letterH } = letterBlobs(threshold(), w, h);
+
+        if (blobs.length < 9) {
+          setStatus('Could not make out a grid of letters — try a closer, sharper photo.', 'err');
+          return;
+        }
+
+        // Straighten up and look again, so every later step sees square letters.
+        const theta = estimateSkew(blobs, letterH);
+        if (Math.abs(theta) > 0.008) {
+          ({ gray, w, h } = deskew(gray, w, h, theta));
+          ({ blobs, letterH } = letterBlobs(threshold(), w, h));
+          if (blobs.length < 9) {
+            setStatus('Could not make out a grid of letters — try a closer, sharper photo.', 'err');
+            return;
+          }
+        }
+
+        const { cellsAt, rows, cols } = buildLattice(blobs, letterH);
+
+        if (rows < 3 || cols < 3) {
+          setStatus('That looks like too few rows or columns to be a word search.', 'err');
+          return;
+        }
+
+        const cells = Array.from({ length: rows }, () => Array(cols).fill(' '));
+        const flagged = new Set();
+        let read = 0, shaky = 0;
+
+        for (const [key, group] of cellsAt) {
+          const guess = readCell(group, w);
+          if (!guess) continue;
+
+          const [r, c] = key.split(',').map(Number);
+          cells[r][c] = guess.letter;
+          read++;
+
+          if (guess.score < MIN_SCORE || guess.margin < MIN_MARGIN) {
+            flagged.add(key);
+            shaky++;
+          }
+        }
+
+        unsure = flagged;
+        gridInput.value = cells.map(row => row.join('')).join('\n');
+        showPreview(gray, w, h, blobs, letterH);
+
+        const holes = rows * cols - read;
+        const notes = [];
+        if (holes > 0) notes.push(`${holes} cell${holes === 1 ? '' : 's'} came out blank`);
+        if (shaky > 0) notes.push(`${shaky} uncertain, in amber`);
+
+        if (wordInput.value.trim()) {
+          solve();
+          const base = document.getElementById('status').textContent;
+          setStatus(`Scanned a ${rows}×${cols} grid. ${base}`, document.getElementById('status').className);
+        } else {
+          grid = parseGrid(gridInput.value);
+          renderBoard();
+          setStatus(`Scanned a ${rows}×${cols} grid${notes.length ? ` — ${notes.join(', ')}` : ''}. Add your words, then hit Solve.`,
+                    shaky || holes ? 'info' : 'ok');
+        }
+      } catch (err) {
+        setStatus(err.message || 'Could not read that photo.', 'err');
+      } finally {
+        scanBtn.disabled = false;
+      }
+    }
+
+    // The straightened photo, cropped to the letters, so you can check the
+    // reading against the source without hunting for your phone.
+    function showPreview(gray, w, h, blobs, letterH) {
+      const pad = letterH;
+      const x0 = Math.max(0, Math.round(Math.min(...blobs.map(b => b.cx)) - pad));
+      const x1 = Math.min(w, Math.round(Math.max(...blobs.map(b => b.cx)) + pad));
+      const y0 = Math.max(0, Math.round(Math.min(...blobs.map(b => b.cy)) - pad));
+      const y1 = Math.min(h, Math.round(Math.max(...blobs.map(b => b.cy)) + pad));
+
+      const cw = Math.max(1, x1 - x0), ch = Math.max(1, y1 - y0);
+      const canvas = document.getElementById('previewCanvas');
+      canvas.width = cw; canvas.height = ch;
+
+      const ctx = canvas.getContext('2d');
+      const out = ctx.createImageData(cw, ch);
+      for (let y = 0; y < ch; y++) {
+        for (let x = 0; x < cw; x++) {
+          const v = gray[(y + y0) * w + (x + x0)];
+          const o = (y * cw + x) * 4;
+          out.data[o] = out.data[o + 1] = out.data[o + 2] = v;
+          out.data[o + 3] = 255;
+        }
+      }
+
+      ctx.putImageData(out, 0, 0);
+      document.getElementById('preview').classList.add('show');
+    }
+
+    function hidePreview() {
+      document.getElementById('preview').classList.remove('show');
+    }
+
+    // ── Photo input: button, drag-and-drop, paste ───────────────────────────
+    const scanBtn   = document.getElementById('scanBtn');
+    const fileInput = document.getElementById('fileInput');
+
+    scanBtn.addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files[0]) scanPhoto(fileInput.files[0]);
+      fileInput.value = '';                             // allow the same file twice
+    });
+
+    ['dragenter', 'dragover'].forEach(evt =>
+      document.addEventListener(evt, e => {
+        e.preventDefault();
+        document.body.classList.add('dragging');
+      })
+    );
+
+    ['dragleave', 'drop'].forEach(evt =>
+      document.addEventListener(evt, e => {
+        if (evt === 'dragleave' && e.relatedTarget) return;
+        document.body.classList.remove('dragging');
+      })
+    );
+
+    document.addEventListener('drop', e => {
+      e.preventDefault();
+      const file = e.dataTransfer.files[0];
+      if (file) scanPhoto(file);
+    });
+
+    document.addEventListener('paste', e => {
+      // Don't hijack pasting a grid as text into the textareas.
+      const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+      if (item) scanPhoto(item.getAsFile());
+    });
+  </script>
+</body>
+</html>

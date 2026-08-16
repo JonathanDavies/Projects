@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sudoku Solver</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #f0f4f8;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      color: #1e293b;
+      padding: 2rem 1rem;
+    }
+
+    h1 {
+      font-size: 2rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      margin-bottom: 0.25rem;
+      color: #1e293b;
+    }
+
+    .subtitle {
+      font-size: 0.875rem;
+      color: #64748b;
+      margin-bottom: 2rem;
+    }
+
+    /* ── Grid ── */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      border: 3px solid #4f46e5;
+      border-radius: 8px;
+      overflow: hidden;
+      box-shadow: 0 4px 24px rgba(79, 70, 229, 0.15);
+    }
+
+    .cell {
+      width: 52px;
+      height: 52px;
+      text-align: center;
+      font-size: 1.25rem;
+      font-weight: 600;
+      border: 1px solid #cbd5e1;
+      background: #ffffff;
+      color: #1e293b;
+      caret-color: #4f46e5;
+      outline: none;
+      transition: background 0.15s, color 0.15s;
+      -moz-appearance: textfield;
+    }
+
+    .cell::-webkit-inner-spin-button,
+    .cell::-webkit-outer-spin-button { -webkit-appearance: none; }
+
+    /* 3×3 box borders — right edge of cols 3 and 6 */
+    .cell:nth-child(9n+3),
+    .cell:nth-child(9n+6) {
+      border-right: 3px solid #94a3b8;
+    }
+
+    /* bottom edge of rows 3 and 6 */
+    .cell:nth-child(n+19):nth-child(-n+27),
+    .cell:nth-child(n+46):nth-child(-n+54) {
+      border-bottom: 3px solid #94a3b8;
+    }
+
+    .cell:focus {
+      background: #eef2ff;
+      color: #4f46e5;
+      z-index: 1;
+    }
+
+    .cell.given {
+      color: #1e293b;
+      background: #f1f5f9;
+    }
+
+    .cell.solved {
+      color: #059669;
+      background: #ecfdf5;
+      animation: pop 0.2s ease;
+    }
+
+    .cell.error {
+      background: #fef2f2;
+      color: #dc2626;
+    }
+
+    .cell.guess {
+      background: #fffbeb;
+      color: #b45309;
+    }
+
+    @keyframes pop {
+      0%   { transform: scale(0.85); }
+      60%  { transform: scale(1.08); }
+      100% { transform: scale(1); }
+    }
+
+    /* ── Buttons ── */
+    .controls {
+      display: flex;
+      gap: 1rem;
+      margin-top: 1.75rem;
+    }
+
+    button {
+      padding: 0.65rem 1.75rem;
+      border: none;
+      border-radius: 8px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.1s, box-shadow 0.1s;
+    }
+
+    button:active { transform: scale(0.96); }
+
+    #solveBtn {
+      background: #4f46e5;
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(79, 70, 229, 0.35);
+    }
+
+    #solveBtn:hover { background: #4338ca; box-shadow: 0 4px 18px rgba(79,70,229,0.45); }
+    #solveBtn:disabled { background: #a5b4fc; opacity: 0.6; cursor: not-allowed; }
+
+    #clearBtn, #scanBtn {
+      background: #ffffff;
+      color: #64748b;
+      border: 1px solid #cbd5e1;
+    }
+
+    #clearBtn:hover, #scanBtn:hover { background: #f1f5f9; color: #1e293b; }
+    #scanBtn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* ── Photo scanning ── */
+    .scan-hint {
+      margin-top: 0.75rem;
+      font-size: 0.75rem;
+      color: #94a3b8;
+    }
+
+    body.dragging { background: #eef2ff; }
+
+    .preview {
+      margin-top: 1.5rem;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.4rem;
+    }
+
+    .preview.show { display: flex; }
+
+    .preview canvas {
+      width: 180px;
+      height: 180px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      background: #fff;
+      image-rendering: pixelated;
+    }
+
+    .preview-label {
+      font-size: 0.75rem;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    /* ── Status ── */
+    #status {
+      margin-top: 1.25rem;
+      min-height: 1.4rem;
+      font-size: 0.9rem;
+      font-weight: 500;
+      letter-spacing: 0.02em;
+      transition: color 0.2s;
+    }
+
+    #status.ok  { color: #059669; }
+    #status.err { color: #dc2626; }
+    #status.info { color: #64748b; }
+
+    /* ── Example puzzles ── */
+    .examples {
+      margin-top: 1.75rem;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .examples-label {
+      font-size: 0.75rem;
+      color: #64748b;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .example-btns {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .example-btns button {
+      padding: 0.35rem 0.9rem;
+      font-size: 0.8rem;
+      background: #ffffff;
+      color: #64748b;
+      border: 1px solid #cbd5e1;
+    }
+
+    .example-btns button:hover { color: #1e293b; background: #f1f5f9; }
+  </style>
+</head>
+<body>
+
+  <h1>Sudoku Solver</h1>
+  <p class="subtitle">Scan a photo or type the clues, then hit Solve</p>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="controls">
+    <button id="scanBtn">Scan photo</button>
+    <button id="solveBtn">Solve</button>
+    <button id="clearBtn">Clear</button>
+  </div>
+
+  <input type="file" id="fileInput" accept="image/*" hidden />
+  <p class="scan-hint">…or drop a photo anywhere on this page, or paste one with Ctrl/⌘-V</p>
+
+  <div id="status" class="info"></div>
+
+  <div class="preview" id="preview">
+    <span class="preview-label">Detected grid</span>
+    <canvas id="previewCanvas" width="450" height="450"></canvas>
+  </div>
+
+  <div class="examples">
+    <span class="examples-label">Load example</span>
+    <div class="example-btns">
+      <button onclick="loadExample('easy')">Easy</button>
+      <button onclick="loadExample('medium')">Medium</button>
+      <button onclick="loadExample('hard')">Hard</button>
+    </div>
+  </div>
+
+  <script>
+    // ── Build grid ──────────────────────────────────────────────────────────
+    const gridEl = document.getElementById('grid');
+    const cells  = [];
+    const MARKS  = ['given', 'solved', 'error', 'guess'];
+
+    const clearMarks = c => c.classList.remove(...MARKS);
+
+    for (let i = 0; i < 81; i++) {
+      const input = document.createElement('input');
+      input.type = 'text';
+      input.inputMode = 'numeric';
+      input.maxLength = 1;
+      input.className = 'cell';
+      input.dataset.idx = i;
+
+      input.addEventListener('keydown', onKeyDown);
+      input.addEventListener('input',   onInput);
+      input.addEventListener('focus',   () => input.select());
+
+      gridEl.appendChild(input);
+      cells.push(input);
+    }
+
+    function onInput(e) {
+      const inp = e.target;
+      const v = inp.value.replace(/[^1-9]/g, '');
+      inp.value = v ? v[v.length - 1] : '';
+      clearMarks(inp);
+      setStatus('', '');
+    }
+
+    function onKeyDown(e) {
+      const idx = +e.target.dataset.idx;
+      const row = Math.floor(idx / 9), col = idx % 9;
+      const moves = { ArrowUp: -9, ArrowDown: 9, ArrowLeft: -1, ArrowRight: 1 };
+      if (moves[e.key] !== undefined) {
+        e.preventDefault();
+        const next = idx + moves[e.key];
+        if (next >= 0 && next < 81) cells[next].focus();
+      }
+      if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.target.value = '';
+        clearMarks(e.target);
+      }
+    }
+
+    // ── Read / write board ──────────────────────────────────────────────────
+    function readBoard() {
+      return cells.map(c => parseInt(c.value) || 0);
+    }
+
+    function writeBoard(original, solved) {
+      cells.forEach((c, i) => {
+        if (original[i] !== 0) {
+          c.classList.add('given');
+        } else if (solved[i] !== 0) {
+          c.value = solved[i];
+          c.classList.add('solved');
+        }
+      });
+    }
+
+    function markErrors(board) {
+      cells.forEach((c, i) => {
+        if (board[i] !== 0 && !isValidPlacement(board, i, board[i])) {
+          c.classList.add('error');
+        }
+      });
+    }
+
+    // ── Solver (backtracking) ───────────────────────────────────────────────
+    function solve(board) {
+      const empty = board.indexOf(0);
+      if (empty === -1) return true;
+
+      for (let num = 1; num <= 9; num++) {
+        if (isValidPlacement(board, empty, num)) {
+          board[empty] = num;
+          if (solve(board)) return true;
+          board[empty] = 0;
+        }
+      }
+      return false;
+    }
+
+    function isValidPlacement(board, idx, num) {
+      const row = Math.floor(idx / 9);
+      const col = idx % 9;
+
+      for (let c = 0; c < 9; c++) {
+        if (c !== col && board[row * 9 + c] === num) return false;
+      }
+      for (let r = 0; r < 9; r++) {
+        if (r !== row && board[r * 9 + col] === num) return false;
+      }
+
+      const br = Math.floor(row / 3) * 3;
+      const bc = Math.floor(col / 3) * 3;
+      for (let r = br; r < br + 3; r++) {
+        for (let c = bc; c < bc + 3; c++) {
+          if ((r !== row || c !== col) && board[r * 9 + c] === num) return false;
+        }
+      }
+      return true;
+    }
+
+    function isBoardValid(board) {
+      return board.every((v, i) => v === 0 || isValidPlacement(board, i, v));
+    }
+
+    // ── UI actions ──────────────────────────────────────────────────────────
+    function setStatus(msg, type) {
+      const el = document.getElementById('status');
+      el.textContent = msg;
+      el.className = type;
+    }
+
+    document.getElementById('solveBtn').addEventListener('click', () => {
+      cells.forEach(clearMarks);
+      const original = readBoard();
+
+      if (!isBoardValid(original)) {
+        markErrors(original);
+        setStatus('Puzzle has conflicting clues — check highlighted cells.', 'err');
+        return;
+      }
+
+      // Mark given cells
+      cells.forEach((c, i) => {
+        if (original[i] !== 0) c.classList.add('given');
+      });
+
+      const board = [...original];
+      const solved = solve(board);
+
+      if (!solved) {
+        setStatus('No solution exists for this puzzle.', 'err');
+        return;
+      }
+
+      writeBoard(original, board);
+      setStatus('Solved!', 'ok');
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      cells.forEach(c => {
+        c.value = '';
+        clearMarks(c);
+      });
+      hidePreview();
+      setStatus('', '');
+      cells[0].focus();
+    });
+
+    // ── Example puzzles ─────────────────────────────────────────────────────
+    const EXAMPLES = {
+      easy: [
+        5,3,0, 0,7,0, 0,0,0,
+        6,0,0, 1,9,5, 0,0,0,
+        0,9,8, 0,0,0, 0,6,0,
+        8,0,0, 0,6,0, 0,0,3,
+        4,0,0, 8,0,3, 0,0,1,
+        7,0,0, 0,2,0, 0,0,6,
+        0,6,0, 0,0,0, 2,8,0,
+        0,0,0, 4,1,9, 0,0,5,
+        0,0,0, 0,8,0, 0,7,9,
+      ],
+      medium: [
+        0,0,0, 2,6,0, 7,0,1,
+        6,8,0, 0,7,0, 0,9,0,
+        1,9,0, 0,0,4, 5,0,0,
+        8,2,0, 1,0,0, 0,4,0,
+        0,0,4, 6,0,2, 9,0,0,
+        0,5,0, 0,0,3, 0,2,8,
+        0,0,9, 3,0,0, 0,7,4,
+        0,4,0, 0,5,0, 0,3,6,
+        7,0,3, 0,1,8, 0,0,0,
+      ],
+      hard: [
+        0,0,0, 0,0,0, 0,0,0,
+        0,0,0, 0,0,3, 0,8,5,
+        0,0,1, 0,2,0, 0,0,0,
+        0,0,0, 5,0,7, 0,0,0,
+        0,0,4, 0,0,0, 1,0,0,
+        0,9,0, 0,0,0, 0,0,0,
+        5,0,0, 0,0,0, 0,7,3,
+        0,0,2, 0,1,0, 0,0,0,
+        0,0,0, 0,4,0, 0,0,9,
+      ],
+    };
+
+    function loadExample(name) {
+      const data = EXAMPLES[name];
+      cells.forEach((c, i) => {
+        c.value = data[i] || '';
+        clearMarks(c);
+      });
+      hidePreview();
+      setStatus(`${name.charAt(0).toUpperCase() + name.slice(1)} puzzle loaded.`, 'info');
+    }
+
+    // ── Photo scanning: image → grid ────────────────────────────────────────
+    // Pipeline: adaptive threshold → find the grid outline → perspective-warp
+    // it to a square → slice into 81 cells → match each digit against fonts
+    // rendered on a canvas at runtime. No libraries, works offline.
+
+    const SRC_MAX = 900;   // longest edge the source photo is scaled to
+    const WARP    = 450;   // the de-skewed grid is WARP × WARP px
+    const CELL_PX = WARP / 9;
+    const NORM    = 28;    // digits are normalised into NORM × NORM
+    const FIT     = 20;    // ...scaled to fit FIT × FIT inside that box
+
+    const MIN_SCORE  = 0.55;  // below this a digit read is "uncertain"
+    const MIN_MARGIN = 0.05;  // ...as is a close call between two digits
+
+    // Both weights of each face matter: a bold 3 closes up enough to be taken
+    // for an 8 if the only 3 we know is a light one.
+    const TEMPLATE_FONTS = [
+      '70px Arial', 'bold 70px Arial',
+      '70px Verdana', 'bold 70px Verdana',
+      '70px Tahoma', 'bold 70px Tahoma',
+      '70px "Trebuchet MS"',
+      '70px "Times New Roman"', 'bold 70px "Times New Roman"',
+      '70px Georgia', 'bold 70px Georgia',
+      '70px "Courier New"', 'bold 70px "Courier New"',
+    ];
+
+    // ── Image → grayscale pixels ────────────────────────────────────────────
+    async function loadImage(file) {
+      if (window.createImageBitmap) {
+        try { return await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+        catch (e) { /* fall through to <img> */ }
+      }
+      return new Promise((resolve, reject) => {
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload  = () => { URL.revokeObjectURL(url); resolve(img); };
+        img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Could not read that image.')); };
+        img.src = url;
+      });
+    }
+
+    function toGrayscale(img) {
+      const scale = Math.min(1, SRC_MAX / Math.max(img.width, img.height));
+      const w = Math.max(1, Math.round(img.width  * scale));
+      const h = Math.max(1, Math.round(img.height * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const px = ctx.getImageData(0, 0, w, h).data;
+      const gray = new Uint8ClampedArray(w * h);
+      for (let i = 0; i < gray.length; i++) {
+        gray[i] = (px[i * 4] * 0.299 + px[i * 4 + 1] * 0.587 + px[i * 4 + 2] * 0.114) | 0;
+      }
+      return { gray, w, h };
+    }
+
+    // Mean-of-neighbourhood threshold via an integral image — copes with the
+    // uneven lighting and shadows you get in a phone photo.
+    function adaptiveThreshold(gray, w, h, win, c) {
+      const iw = w + 1;
+      const sum = new Float64Array(iw * (h + 1));
+      for (let y = 0; y < h; y++) {
+        let rowSum = 0;
+        for (let x = 0; x < w; x++) {
+          rowSum += gray[y * w + x];
+          sum[(y + 1) * iw + x + 1] = sum[y * iw + x + 1] + rowSum;
+        }
+      }
+
+      const r = Math.max(3, win >> 1);
+      const ink = new Uint8Array(w * h);
+      for (let y = 0; y < h; y++) {
+        const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+        for (let x = 0; x < w; x++) {
+          const x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
+          const area = (x1 - x0 + 1) * (y1 - y0 + 1);
+          const total = sum[(y1 + 1) * iw + x1 + 1] - sum[y0 * iw + x1 + 1]
+                      - sum[(y1 + 1) * iw + x0]     + sum[y0 * iw + x0];
+          ink[y * w + x] = gray[y * w + x] * area < total - c * area ? 1 : 0;
+        }
+      }
+      return ink;
+    }
+
+    // ── Connected components ────────────────────────────────────────────────
+    // Flood fill from `start`, reporting size, bounding box and — because the
+    // grid outline is the blob we care about — its four extreme corners.
+    // Pass `out` to also get the blob's pixels on their own.
+    function floodFill(ink, w, h, start, seen, out) {
+      const stack = [start];
+      seen[start] = 1;
+      if (out) out[start] = 1;
+      let size = 0;
+      let minX = w, minY = h, maxX = -1, maxY = -1;
+      let sMin = Infinity, sMax = -Infinity, dMin = Infinity, dMax = -Infinity;
+      let tl, tr, br, bl;
+
+      while (stack.length) {
+        const p = stack.pop();
+        const x = p % w, y = (p / w) | 0;
+        size++;
+
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+
+        const s = x + y, d = x - y;
+        if (s < sMin) { sMin = s; tl = [x, y]; }
+        if (s > sMax) { sMax = s; br = [x, y]; }
+        if (d > dMax) { dMax = d; tr = [x, y]; }
+        if (d < dMin) { dMin = d; bl = [x, y]; }
+
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = y + dy;
+          if (ny < 0 || ny >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx;
+            if (nx < 0 || nx >= w || (dx === 0 && dy === 0)) continue;
+            const q = ny * w + nx;
+            if (ink[q] && !seen[q]) {
+              seen[q] = 1;
+              if (out) out[q] = 1;
+              stack.push(q);
+            }
+          }
+        }
+      }
+      return { seed: start, size, minX, minY, maxX, maxY, corners: [tl, tr, br, bl] };
+    }
+
+    // The puzzle's outline is the biggest roughly-square blob of ink.
+    function findGridQuad(ink, w, h) {
+      const seen = new Uint8Array(w * h);
+      const imageArea = w * h;
+      let best = null;
+
+      for (let i = 0; i < ink.length; i++) {
+        if (!ink[i] || seen[i]) continue;
+        const blob = floodFill(ink, w, h, i, seen);
+
+        const bw = blob.maxX - blob.minX + 1;
+        const bh = blob.maxY - blob.minY + 1;
+        const aspect = bw / bh;
+        if (bw * bh < imageArea * 0.10) continue;   // too small to be the grid
+        if (aspect < 0.55 || aspect > 1.8) continue; // not square enough
+        if (!best || blob.size > best.size) best = blob;
+      }
+
+      if (!best) return null;
+
+      // Reject degenerate quads (a page edge caught instead of the grid).
+      const [tl, tr, br, bl] = best.corners;
+      const sides = [dist(tl, tr), dist(tr, br), dist(br, bl), dist(bl, tl)];
+      if (Math.min(...sides) < Math.max(...sides) * 0.5) return null;
+      if (Math.min(...sides) < 40) return null;
+
+      return best.corners;
+    }
+
+    const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+    // ── Perspective warp ────────────────────────────────────────────────────
+    // Homography mapping the WARP×WARP square back onto the photo's quad, so
+    // we can sample the source for every output pixel.
+    function homography(quad) {
+      const dst = [[0, 0], [WARP, 0], [WARP, WARP], [0, WARP]];
+      const m = [];
+      for (let i = 0; i < 4; i++) {
+        const [x, y] = dst[i];
+        const [u, v] = quad[i];
+        m.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+        m.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+      }
+
+      // Gaussian elimination with partial pivoting.
+      for (let col = 0; col < 8; col++) {
+        let pivot = col;
+        for (let r = col + 1; r < 8; r++) {
+          if (Math.abs(m[r][col]) > Math.abs(m[pivot][col])) pivot = r;
+        }
+        if (Math.abs(m[pivot][col]) < 1e-9) return null;
+        [m[col], m[pivot]] = [m[pivot], m[col]];
+
+        for (let r = 0; r < 8; r++) {
+          if (r === col) continue;
+          const f = m[r][col] / m[col][col];
+          for (let c = col; c < 9; c++) m[r][c] -= f * m[col][c];
+        }
+      }
+      return m.map((row, i) => row[8] / row[i]);
+    }
+
+    function sampleBilinear(gray, w, h, x, y) {
+      const x0 = Math.floor(x), y0 = Math.floor(y);
+      const x1 = Math.min(w - 1, x0 + 1), y1 = Math.min(h - 1, y0 + 1);
+      if (x0 < 0 || y0 < 0 || x0 >= w || y0 >= h) return 255;
+      const fx = x - x0, fy = y - y0;
+      const top = gray[y0 * w + x0] * (1 - fx) + gray[y0 * w + x1] * fx;
+      const bot = gray[y1 * w + x0] * (1 - fx) + gray[y1 * w + x1] * fx;
+      return top * (1 - fy) + bot * fy;
+    }
+
+    function warpToSquare(gray, w, h, quad) {
+      const H = homography(quad);
+      if (!H) return null;
+      const [a, b, c, d, e, f, g, i] = H;
+
+      const out = new Uint8ClampedArray(WARP * WARP);
+      for (let y = 0; y < WARP; y++) {
+        for (let x = 0; x < WARP; x++) {
+          const denom = g * x + i * y + 1;
+          const sx = (a * x + b * y + c) / denom;
+          const sy = (d * x + e * y + f) / denom;
+          out[y * WARP + x] = sampleBilinear(gray, w, h, sx, sy);
+        }
+      }
+      return out;
+    }
+
+    // ── Digit normalisation & templates ─────────────────────────────────────
+    // Crop to the ink's bounding box, scale the long edge to FIT, centre it in
+    // a NORM×NORM box. Area-averaging keeps a little grey at the edges, which
+    // makes the match score far less brittle than pure black-and-white.
+    function normalise(mask, mw, box) {
+      const bw = box.maxX - box.minX + 1;
+      const bh = box.maxY - box.minY + 1;
+      const scale = FIT / Math.max(bw, bh);
+      const dw = Math.max(1, Math.round(bw * scale));
+      const dh = Math.max(1, Math.round(bh * scale));
+      const ox = (NORM - dw) >> 1;
+      const oy = (NORM - dh) >> 1;
+
+      const out = new Float32Array(NORM * NORM);
+      for (let y = 0; y < dh; y++) {
+        const sy0 = box.minY + Math.floor(y * bh / dh);
+        const sy1 = Math.max(sy0 + 1, box.minY + Math.floor((y + 1) * bh / dh));
+        for (let x = 0; x < dw; x++) {
+          const sx0 = box.minX + Math.floor(x * bw / dw);
+          const sx1 = Math.max(sx0 + 1, box.minX + Math.floor((x + 1) * bw / dw));
+          let on = 0, n = 0;
+          for (let sy = sy0; sy < sy1; sy++) {
+            for (let sx = sx0; sx < sx1; sx++) { on += mask[sy * mw + sx]; n++; }
+          }
+          out[(oy + y) * NORM + ox + x] = n ? on / n : 0;
+        }
+      }
+      return out;
+    }
+
+    function boundingBox(mask, w, h) {
+      let minX = w, minY = h, maxX = -1, maxY = -1;
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          if (!mask[y * w + x]) continue;
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+      return maxX < 0 ? null : { minX, minY, maxX, maxY };
+    }
+
+    let TEMPLATES = null;
+
+    function templates() {
+      if (TEMPLATES) return TEMPLATES;
+      TEMPLATES = [];
+
+      const S = 100;
+      const canvas = document.createElement('canvas');
+      canvas.width = S; canvas.height = S;
+      const ctx = canvas.getContext('2d', { willReadFrequently: true });
+
+      for (const font of TEMPLATE_FONTS) {
+        for (let digit = 1; digit <= 9; digit++) {
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, S, S);
+          ctx.fillStyle = '#000';
+          ctx.font = font;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(String(digit), S / 2, S / 2);
+
+          const px = ctx.getImageData(0, 0, S, S).data;
+          const mask = new Uint8Array(S * S);
+          for (let i = 0; i < mask.length; i++) mask[i] = px[i * 4] < 128 ? 1 : 0;
+
+          const box = boundingBox(mask, S, S);
+          if (box) TEMPLATES.push({ digit, data: normalise(mask, S, box) });
+        }
+      }
+      return TEMPLATES;
+    }
+
+    // Soft intersection-over-union: tolerant of thick/thin strokes, strict
+    // about shape.
+    function similarity(a, b) {
+      let inter = 0, union = 0;
+      for (let i = 0; i < a.length; i++) {
+        const x = a[i], y = b[i];
+        inter += Math.min(x, y);
+        union += Math.max(x, y);
+      }
+      return union ? inter / union : 0;
+    }
+
+    function classify(sample) {
+      const bestPer = new Float32Array(10);
+      for (const t of templates()) {
+        const s = similarity(sample, t.data);
+        if (s > bestPer[t.digit]) bestPer[t.digit] = s;
+      }
+
+      let digit = 1;
+      for (let d = 2; d <= 9; d++) if (bestPer[d] > bestPer[digit]) digit = d;
+
+      let runnerUp = 0;
+      for (let d = 1; d <= 9; d++) if (d !== digit && bestPer[d] > runnerUp) runnerUp = bestPer[d];
+
+      return { digit, score: bestPer[digit], margin: bestPer[digit] - runnerUp };
+    }
+
+    // ── One cell → one digit ────────────────────────────────────────────────
+    function readCell(ink, row, col) {
+      const margin = 7;                                  // skip the grid lines
+      const size = Math.round(CELL_PX) - margin * 2;
+      const x0 = Math.round(col * CELL_PX) + margin;
+      const y0 = Math.round(row * CELL_PX) + margin;
+
+      const sub = new Uint8Array(size * size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) sub[y * size + x] = ink[(y0 + y) * WARP + x0 + x];
+      }
+
+      // Of the blobs in this cell, keep the most central one that is the right
+      // sort of shape for a digit — that drops speckle and grid-line crumbs.
+      const seen = new Uint8Array(size * size);
+      const centre = size / 2;
+      let pick = null, pickDist = Infinity;
+
+      for (let i = 0; i < sub.length; i++) {
+        if (!sub[i] || seen[i]) continue;
+        const blob = floodFill(sub, size, size, i, seen);
+        const bw = blob.maxX - blob.minX + 1;
+        const bh = blob.maxY - blob.minY + 1;
+
+        if (blob.size < 12) continue;
+        if (bh < size * 0.30 || bh > size * 0.98) continue;
+        if (bw < size * 0.06 || bw > size * 0.90) continue;
+
+        const dx = (blob.minX + blob.maxX) / 2 - centre;
+        const dy = (blob.minY + blob.maxY) / 2 - centre;
+        const d = Math.hypot(dx, dy);
+        if (d > size * 0.45) continue;                   // hugging an edge
+        if (d < pickDist) { pickDist = d; pick = blob; }
+      }
+
+      if (!pick) return { digit: 0 };
+
+      // Re-walk just the chosen blob, so a neighbouring smudge or a leftover
+      // scrap of grid line can't bleed into the match.
+      const digitMask = new Uint8Array(size * size);
+      floodFill(sub, size, size, pick.seed, new Uint8Array(size * size), digitMask);
+
+      const box = { minX: pick.minX, minY: pick.minY, maxX: pick.maxX, maxY: pick.maxY };
+      return classify(normalise(digitMask, size, box));
+    }
+
+    // ── Orchestration ───────────────────────────────────────────────────────
+    async function scanPhoto(file) {
+      if (!file || !file.type.startsWith('image/')) {
+        setStatus('That file is not an image.', 'err');
+        return;
+      }
+
+      setStatus('Reading photo…', 'info');
+      scanBtn.disabled = true;
+      solveBtn.disabled = true;
+      await new Promise(r => setTimeout(r, 0));          // let the status paint
+
+      try {
+        const img = await loadImage(file);
+        const { gray, w, h } = toGrayscale(img);
+
+        const ink = adaptiveThreshold(gray, w, h, Math.max(11, Math.round(w / 12)), 8);
+        const quad = findGridQuad(ink, w, h);
+        if (!quad) {
+          setStatus('Could not find a grid — try a straighter, closer photo.', 'err');
+          return;
+        }
+
+        const warped = warpToSquare(gray, w, h, quad);
+        if (!warped) {
+          setStatus('Could not straighten the grid — try a photo taken face-on.', 'err');
+          return;
+        }
+        showPreview(warped);
+
+        const cellInk = adaptiveThreshold(warped, WARP, WARP, 25, 10);
+
+        let found = 0, unsure = 0;
+        cells.forEach(c => { c.value = ''; clearMarks(c); });
+
+        for (let i = 0; i < 81; i++) {
+          const read = readCell(cellInk, Math.floor(i / 9), i % 9);
+          if (!read.digit) continue;
+
+          found++;
+          cells[i].value = read.digit;
+          if (read.score < MIN_SCORE || read.margin < MIN_MARGIN) {
+            cells[i].classList.add('guess');
+            unsure++;
+          } else {
+            cells[i].classList.add('given');
+          }
+        }
+
+        if (found < 17) {
+          setStatus(`Only read ${found} clues — the photo may be blurred or cropped. Fill in the rest by hand.`, 'err');
+        } else if (unsure) {
+          setStatus(`Read ${found} clues. ${unsure} uncertain (in amber) — check those before solving.`, 'info');
+        } else {
+          setStatus(`Read ${found} clues — check them, then hit Solve.`, 'ok');
+        }
+      } catch (err) {
+        setStatus(err.message || 'Could not read that photo.', 'err');
+      } finally {
+        scanBtn.disabled = false;
+        solveBtn.disabled = false;
+      }
+    }
+
+    function showPreview(warped) {
+      const canvas = document.getElementById('previewCanvas');
+      const ctx = canvas.getContext('2d');
+      const img = ctx.createImageData(WARP, WARP);
+      for (let i = 0; i < warped.length; i++) {
+        img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = warped[i];
+        img.data[i * 4 + 3] = 255;
+      }
+      ctx.putImageData(img, 0, 0);
+      document.getElementById('preview').classList.add('show');
+    }
+
+    function hidePreview() {
+      document.getElementById('preview').classList.remove('show');
+    }
+
+    // ── Photo input: button, drag-and-drop, paste ───────────────────────────
+    const scanBtn   = document.getElementById('scanBtn');
+    const solveBtn  = document.getElementById('solveBtn');
+    const fileInput = document.getElementById('fileInput');
+
+    scanBtn.addEventListener('click', () => fileInput.click());
+
+    fileInput.addEventListener('change', () => {
+      if (fileInput.files[0]) scanPhoto(fileInput.files[0]);
+      fileInput.value = '';                             // allow the same file twice
+    });
+
+    ['dragenter', 'dragover'].forEach(evt =>
+      document.addEventListener(evt, e => {
+        e.preventDefault();
+        document.body.classList.add('dragging');
+      })
+    );
+
+    ['dragleave', 'drop'].forEach(evt =>
+      document.addEventListener(evt, e => {
+        if (evt === 'dragleave' && e.relatedTarget) return;
+        document.body.classList.remove('dragging');
+      })
+    );
+
+    document.addEventListener('drop', e => {
+      e.preventDefault();
+      const file = e.dataTransfer.files[0];
+      if (file) scanPhoto(file);
+    });
+
+    document.addEventListener('paste', e => {
+      const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+      if (item) scanPhoto(item.getAsFile());
+    });
+  </script>
+</body>
+</html>

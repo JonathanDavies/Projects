@@ -1,0 +1,18 @@
+{
+  "tickers": [
+    "AMD",
+    "INTC",
+    "TSM",
+    "NVDA",
+    "META",
+    "AMZN",
+    "GOOG",
+    "MSFT",
+    "AAPL",
+    "VUSA.L",
+    "^SPX",
+    "SGLN.L"
+  ],
+  "range": "1y",
+  "theme": "light"
+}

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stock Dashboard</title>
+  <link rel="stylesheet" href="style.css">
+  <script>
+    // Apply saved/system theme before paint to avoid a flash.
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('theme'); } catch (e) {}
+      if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+</head>
+<body>
+  <header>
+    <h1>Stock Dashboard</h1>
+    <form id="add-form">
+      <input id="ticker" placeholder="Add ticker (e.g. TSLA)" autocomplete="off" maxlength="15" aria-label="Ticker symbol">
+      <button type="submit">Add</button>
+    </form>
+    <div id="ranges" role="group" aria-label="Time range"></div>
+    <button id="theme" type="button" aria-label="Toggle light/dark mode"></button>
+  </header>
+  <p id="msg" role="status"></p>
+  <main id="grid"></main>
+  <script src="app.js"></script>
+</body>
+</html>

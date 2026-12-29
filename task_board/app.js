@@ -4,6 +4,18 @@
   const STORAGE_KEY = "planner.board.v1";
   const FORMAT_VERSION = 1;
 
+  // Optional card tag colours. The keys are what gets saved and exported.
+  const TAG_COLOURS = {
+    red: "#e5484d",
+    orange: "#f2801d",
+    yellow: "#f0c000",
+    green: "#30a46c",
+    teal: "#12a5b0",
+    blue: "#2f6feb",
+    purple: "#8e4ec6",
+    pink: "#e858a8",
+  };
+
   // ---------- State ----------
 
   const uid = () =>
@@ -13,13 +25,15 @@
     version: FORMAT_VERSION,
     title: "My Board",
     columns: [
-      { id: uid(), title: "To Do", cards: [] },
-      { id: uid(), title: "In Progress", cards: [] },
-      { id: uid(), title: "Done", cards: [] },
+      { id: uid(), title: "To Do", pinned: false, cards: [] },
+      { id: uid(), title: "In Progress", pinned: false, cards: [] },
+      { id: uid(), title: "Done", pinned: false, cards: [] },
     ],
   });
 
   let board = load();
+  let tagFilter = null; // tag key to show, or null for all; a view setting, never saved
+  let hideEmpty = false; // hide columns with no visible cards; also never saved
 
   function load() {
     try {
@@ -72,6 +86,7 @@
               id: freshId(card.id),
               title: String(card.title ?? "Untitled"),
               description: String(card.description ?? ""),
+              tag: Object.hasOwn(TAG_COLOURS, card.tag) ? card.tag : null,
               createdAt: card.createdAt || new Date().toISOString(),
             };
           }),
@@ -95,6 +110,7 @@
   function addColumn() {
     const col = { id: uid(), title: "New column", pinned: false, cards: [] };
     board.columns.push(col);
+    hideEmpty = false; // or the new, empty column would be invisible
     commit();
     const input = document.querySelector(`.column[data-id="${col.id}"] .column-title`);
     input?.focus();
@@ -139,20 +155,35 @@
     commit();
   }
 
+  // While filtering, new cards take the filtered tag so they don't vanish on creation.
   function addCard(colId, title) {
     const col = findColumn(colId);
     if (!col || !title.trim()) return;
-    col.cards.push({ id: uid(), title: title.trim(), description: "", createdAt: new Date().toISOString() });
+    col.cards.push({ id: uid(), title: title.trim(), description: "", tag: tagFilter, createdAt: new Date().toISOString() });
     commit();
   }
 
-  function moveCard(cardId, toColId, toIndex) {
+  /**
+   * Moves a card next to its new visible neighbours: before `beforeId`, else after
+   * `afterId`, else to the end. Ids rather than an index, as a filter may hide cards.
+   */
+  function moveCard(cardId, toColId, beforeId, afterId) {
     const found = findCard(cardId);
     const target = findColumn(toColId);
     if (!found || !target) return;
     found.col.cards.splice(found.idx, 1);
-    if (found.col === target && found.idx < toIndex) toIndex--;
-    target.cards.splice(toIndex, 0, found.card);
+    const indexOf = (id) => target.cards.findIndex((c) => c.id === id);
+    const at = beforeId ? indexOf(beforeId) : afterId ? indexOf(afterId) + 1 : target.cards.length;
+    target.cards.splice(at, 0, found.card);
+    commit();
+  }
+
+  /** Adds a copy of a card directly below it. */
+  function duplicateCard(cardId) {
+    const found = findCard(cardId);
+    if (!found) return;
+    const copy = { ...found.card, id: uid(), createdAt: new Date().toISOString() };
+    found.col.cards.splice(found.idx + 1, 0, copy);
     commit();
   }
 
@@ -182,7 +213,42 @@
     return node;
   }
 
+  const filterEl = document.getElementById("tag-filter");
+  const filterClear = document.getElementById("filter-clear");
+
+  function setFilter(tag) {
+    tagFilter = tag;
+    render();
+  }
+
+  for (const [tag, colour] of Object.entries(TAG_COLOURS)) {
+    filterEl.append(
+      el("button", {
+        type: "button",
+        className: "swatch",
+        title: `Show only ${tag} cards`,
+        "aria-label": `Show only ${tag} cards`,
+        dataset: { tag },
+        style: `background-color: ${colour}`,
+        onclick: () => setFilter(tagFilter === tag ? null : tag),
+      })
+    );
+  }
+  filterClear.addEventListener("click", () => setFilter(null));
+
+  const hideEmptyEl = document.getElementById("hide-empty");
+  hideEmptyEl.addEventListener("change", () => {
+    hideEmpty = hideEmptyEl.checked;
+    render();
+  });
+
+  const visibleCards = (col) => (tagFilter ? col.cards.filter((c) => c.tag === tagFilter) : col.cards);
+  const isHidden = (col) => hideEmpty && !visibleCards(col).length;
+
   function render() {
+    hideEmptyEl.checked = hideEmpty;
+    for (const b of filterEl.children) b.setAttribute("aria-pressed", String(b.dataset.tag === tagFilter));
+    filterClear.classList.toggle("inactive", !tagFilter);
     if (document.activeElement !== titleEl) titleEl.value = board.title;
     document.title = `${board.title} · Planner`;
     pinnedEl.replaceChildren();
@@ -190,12 +256,16 @@
 
     if (!board.columns.length) {
       scrollEl.append(el("p", { className: "empty" }, "No columns yet. Use “+ Add column” to get started."));
+    } else if (board.columns.every(isHidden)) {
+      const what = tagFilter ? `No ${tagFilter} cards` : "No cards yet";
+      scrollEl.append(el("p", { className: "empty" }, `${what}, so every column is hidden. Untick “Hide empty columns” to see them.`));
     }
     for (const col of board.columns) (col.pinned ? pinnedEl : scrollEl).append(renderColumn(col));
-    pinnedEl.classList.toggle("is-empty", !board.columns.some((c) => c.pinned));
+    pinnedEl.classList.toggle("is-empty", !board.columns.some((c) => c.pinned && !isHidden(c)));
   }
 
   function renderColumn(col) {
+    const visible = visibleCards(col);
     const titleInput = el("input", {
       className: "column-title",
       value: col.title,
@@ -212,7 +282,7 @@
       { className: "column-header", draggable: true },
       el("span", { className: "grip", title: "Drag to reorder column", "aria-hidden": "true" }, "⠿"),
       titleInput,
-      el("span", { className: "count" }, String(col.cards.length)),
+      el("span", { className: "count" }, tagFilter ? `${visible.length}/${col.cards.length}` : String(col.cards.length)),
       el("button", {
         className: `icon pin${col.pinned ? " active" : ""}`,
         type: "button",
@@ -233,9 +303,11 @@
     );
 
     const list = el("div", { className: "card-list", dataset: { colId: col.id } });
-    col.cards.forEach((card) => list.append(renderCard(card)));
+    visible.forEach((card) => list.append(renderCard(card)));
 
     const column = el("section", { className: "column", dataset: { id: col.id } }, header, list, renderAddCard(col));
+    // Hidden columns stay in the DOM so column drags still count their positions.
+    column.hidden = isHidden(col);
 
     header.addEventListener("dragstart", (e) => {
       if (e.target !== header) return;
@@ -259,6 +331,10 @@
       el("div", { className: "card-title" }, card.title),
       card.description && el("div", { className: "card-desc-hint" }, "≡ has description")
     );
+    if (card.tag) {
+      node.style.setProperty("--tag", TAG_COLOURS[card.tag]);
+      node.title = `${card.tag} tag`;
+    }
     node.addEventListener("click", () => openCardDialog(card.id));
     node.addEventListener("keydown", (e) => { if (e.key === "Enter") openCardDialog(card.id); });
     node.addEventListener("dragstart", (e) => {
@@ -360,10 +436,12 @@
 
     if (current.type === "card") {
       const list = placeholder.parentElement;
-      // Counts the dragged card too if it sits above the drop point; moveCard compensates.
-      const index = countBefore(list, ".card");
+      const beforeId = placeholder.nextElementSibling?.dataset.id;
+      const afterId = placeholder.previousElementSibling?.dataset.id;
       endDrag();
-      moveCard(current.id, list.dataset.colId, index);
+      // Dropped where it already was
+      if (beforeId === current.id || afterId === current.id) return;
+      moveCard(current.id, list.dataset.colId, beforeId, afterId);
     } else {
       const lane = placeholder.parentElement;
       const index = countBefore(lane, ".column:not(.dragging)");
@@ -382,7 +460,23 @@
   const dialog = document.getElementById("card-dialog");
   const dialogTitle = document.getElementById("card-title");
   const dialogDesc = document.getElementById("card-desc");
+  const dialogTags = document.getElementById("card-tags");
   let editingCardId = null;
+
+  for (const [value, colour] of [["", "transparent"], ...Object.entries(TAG_COLOURS)]) {
+    const name = value || "none";
+    dialogTags.append(
+      el("input", {
+        type: "radio",
+        name: "tag",
+        value,
+        title: name,
+        "aria-label": name,
+        className: value ? "swatch" : "swatch none",
+        style: `background-color: ${colour}`,
+      })
+    );
+  }
 
   function openCardDialog(cardId) {
     const found = findCard(cardId);
@@ -390,21 +484,44 @@
     editingCardId = cardId;
     dialogTitle.value = found.card.title;
     dialogDesc.value = found.card.description;
+    dialogTags.querySelector(`[value="${found.card.tag ?? ""}"]`).checked = true;
     dialog.showModal();
     dialogTitle.focus();
   }
 
-  dialog.addEventListener("close", () => {
-    const found = editingCardId && findCard(editingCardId);
-    editingCardId = null;
+  // Act on submit/click rather than the dialog's "close" event, which browsers can
+  // deliver late (e.g. just after a drag), leaving a window where edits are lost.
+  const cardForm = dialog.querySelector("form");
+
+  function saveDialog() {
+    const found = findCard(editingCardId);
+    dialog.close();
     if (!found) return;
-    if (dialog.returnValue === "save" && dialogTitle.value.trim()) {
-      found.card.title = dialogTitle.value.trim();
-      found.card.description = dialogDesc.value;
-      commit();
-    } else if (dialog.returnValue === "delete") {
-      if (confirm(`Delete card "${found.card.title}"?`)) removeCard(found.card.id);
-    }
+    found.card.title = dialogTitle.value.trim() || found.card.title;
+    found.card.description = dialogDesc.value;
+    found.card.tag = dialogTags.querySelector(":checked").value || null;
+    commit();
+  }
+
+  cardForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    saveDialog();
+  });
+
+  // Saves any edits first, so they aren't lost and the copy matches what's on screen.
+  document.getElementById("card-duplicate").addEventListener("click", () => {
+    if (!cardForm.reportValidity()) return;
+    saveDialog();
+    duplicateCard(editingCardId);
+    toast("Card duplicated");
+  });
+
+  document.getElementById("card-cancel").addEventListener("click", () => dialog.close());
+
+  document.getElementById("card-delete").addEventListener("click", () => {
+    const found = findCard(editingCardId);
+    dialog.close();
+    if (found && confirm(`Delete card "${found.card.title}"?`)) removeCard(found.card.id);
   });
 
   // ---------- Import / export ----------
@@ -437,6 +554,8 @@
         `Your current board will be overwritten. Export it first if you want to keep it.`;
       if (!confirm(msg)) return;
       board = imported;
+      tagFilter = null;
+      hideEmpty = false;
       commit();
       toast("Board imported");
     } catch (err) {
@@ -467,6 +586,8 @@
   document.getElementById("reset").addEventListener("click", () => {
     if (!confirm("Start a new board? The current board and all its cards will be deleted.")) return;
     board = defaultBoard();
+    tagFilter = null;
+    hideEmpty = false;
     commit();
   });
 

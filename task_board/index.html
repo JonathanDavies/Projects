@@ -16,6 +16,12 @@
       <button id="reset" type="button" class="danger">New board</button>
       <input id="import-file" type="file" accept="application/json,.json" hidden />
     </div>
+    <div class="filter" role="group" aria-label="Filter by tag">
+      <span class="filter-label">Filter</span>
+      <div id="tag-filter" class="swatches"></div>
+      <button id="filter-clear" type="button" class="icon">Show all</button>
+    </div>
+    <label class="toggle"><input id="hide-empty" type="checkbox" /> Hide empty columns</label>
   </header>
 
   <main id="board" class="board" aria-label="Board">
@@ -32,10 +38,15 @@
       <label>Description
         <textarea id="card-desc" name="description" rows="6"></textarea>
       </label>
+      <fieldset class="tag-picker">
+        <legend>Tag</legend>
+        <div id="card-tags" class="swatches"></div>
+      </fieldset>
       <div class="dialog-actions">
-        <button value="delete" type="submit" class="danger" formnovalidate>Delete</button>
+        <button id="card-delete" type="button" class="danger">Delete</button>
+        <button id="card-duplicate" type="button">Duplicate</button>
         <span class="spacer"></span>
-        <button value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button id="card-cancel" type="button">Cancel</button>
         <button value="save" type="submit" class="primary">Save</button>
       </div>
     </form>
